@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Pacific — Financial Analyzer</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Mono:wght@300;400;500&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* SUGGESTED PROMPTS */
+.prompts-box {
+  margin: 12px 16px 0;
+  background: rgba(79,142,247,.07);
+  border: 1px solid rgba(79,142,247,.2);
+  border-radius: 12px;
+  padding: 12px 14px;
+  flex-shrink: 0;
+}
+.prompts-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.prompts-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.prompts-title svg { width: 12px; height: 12px; }
+.news-pill {
+  font-size: 10px;
+  font-family: 'DM Mono', monospace;
+  color: var(--warn);
+  background: rgba(245,158,11,.1);
+  border: 1px solid rgba(245,158,11,.2);
+  border-radius: 20px;
+  padding: 2px 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 200px;
+}
+.prompts-chips {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.prompt-chip {
+  padding: 7px 12px;
+  background: rgba(79,142,247,.1);
+  border: 1px solid rgba(79,142,247,.2);
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+  transition: all .15s;
+  text-align: left;
+  line-height: 1.4;
+}
+.prompt-chip:hover {
+  background: rgba(79,142,247,.18);
+  border-color: var(--accent);
+  color: #fff;
+}
+.prompts-loading {
+  font-size: 12px;
+  color: var(--muted);
+  font-style: italic;
+  padding: 4px 0;
+}
+.refresh-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--muted);
+  padding: 2px;
+  display: flex;
+  align-items: center;
+  transition: color .15s;
+}
+.refresh-btn:hover { color: var(--accent); }
+.refresh-btn svg { width: 12px; height: 12px; }
+:root{
+  --bg:#0a0c10;--surface:#111318;--border:#1e2128;--border2:#2a2f3a;
+  --accent:#4f8ef7;--accent2:#2563d4;--text:#e8eaf0;--muted:#6b7280;
+  --muted2:#9ca3af;--danger:#ef4444;--green:#22c55e;--gold:#c9a84c;--warn:#f59e0b;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Instrument Sans',sans-serif;background:var(--bg);color:var(--text);height:100vh;display:flex;overflow:hidden;font-size:13px}
+::-webkit-scrollbar{width:4px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--border2);border-radius:4px}
+
+/* SIDEBAR */
+.sidebar{width:190px;background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;flex-shrink:0}
+.logo{padding:14px 14px 12px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:8px}
+.logo-mark{width:24px;height:24px;background:var(--accent);border-radius:6px;display:flex;align-items:center;justify-content:center}
+.logo-mark svg{width:13px;height:13px}
+.logo-text{font-family:'DM Serif Display',serif;font-size:15px;color:var(--text)}
+.nav{flex:1;padding:8px;display:flex;flex-direction:column;gap:1px;overflow-y:auto}
+.nav-lbl{font-size:10px;font-weight:600;color:var(--muted);padding:10px 8px 3px;letter-spacing:.07em;text-transform:uppercase}
+.ni{display:flex;align-items:center;gap:7px;padding:7px 9px;border-radius:8px;cursor:pointer;color:var(--muted2);font-size:12.5px;transition:background .12s;user-select:none}
+.ni:hover{background:var(--border);color:var(--text)}
+.ni.active{background:rgba(79,142,247,.12);color:var(--accent)}
+.ni svg{width:13px;height:13px;flex-shrink:0}
+.files-section{padding:2px 0}
+.file-item{display:flex;align-items:flex-start;gap:7px;padding:7px 9px;border-radius:8px;cursor:pointer;margin-bottom:1px}
+.file-item:hover{background:var(--border)}
+.file-item.active{background:rgba(79,142,247,.1)}
+.file-item.active .fi-name{color:var(--accent)}
+.fi-icon{width:26px;height:26px;border-radius:5px;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:700;flex-shrink:0;margin-top:1px}
+.fi-name{font-size:11.5px;font-weight:500;color:var(--text);word-break:break-word;line-height:1.3}
+.fi-meta{font-size:10px;color:var(--muted);margin-top:2px;font-family:'DM Mono',monospace}
+.sidebar-footer{padding:8px;border-top:1px solid var(--border)}
+.ollama-status{display:flex;align-items:center;gap:6px;padding:7px 9px;border-radius:8px;font-size:11px;font-family:'DM Mono',monospace;cursor:default}
+.ostatus-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0}
+.ostatus-text{color:var(--muted2)}
+
+/* MAIN */
+.main{flex:1;display:flex;flex-direction:column;overflow:hidden;background:var(--bg)}
+.topbar{height:48px;border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0;flex-shrink:0}
+.tab{padding:0 16px;height:48px;display:flex;align-items:center;font-size:13px;color:var(--muted2);cursor:pointer;border-bottom:2px solid transparent;transition:all .15s;white-space:nowrap;user-select:none}
+.tab:hover{color:var(--text)}
+.tab.active{color:var(--accent);border-bottom-color:var(--accent)}
+.tab-spacer{flex:1}
+.run-btn{margin-right:14px;display:flex;align-items:center;gap:6px;background:var(--accent);color:#fff;border:none;border-radius:8px;padding:7px 16px;font-size:12px;font-weight:600;cursor:pointer;font-family:'Instrument Sans',sans-serif;transition:opacity .15s}
+.run-btn:hover{opacity:.88}
+.run-btn:disabled{opacity:.3;cursor:default}
+.run-btn svg{width:12px;height:12px}
+.content{flex:1;overflow:hidden;display:flex;flex-direction:column}
+
+/* UPLOAD */
+.upload-area{flex:1;overflow-y:auto;padding:22px 24px;display:flex;flex-direction:column;gap:16px}
+.drop-zone{border:1.5px dashed var(--border2);border-radius:14px;padding:28px 20px;text-align:center;cursor:pointer;transition:all .15s}
+.drop-zone:hover,.drop-zone.over{border-color:var(--accent);background:rgba(79,142,247,.04)}
+.drop-icons{display:flex;gap:12px;justify-content:center;margin-bottom:12px}
+.dtype{display:flex;flex-direction:column;align-items:center;gap:4px}
+.dtype-pill{padding:3px 8px;border-radius:6px;font-size:10px;font-weight:700;font-family:'DM Mono',monospace}
+.dtype-ext{font-size:10px;color:var(--muted)}
+.drop-text{font-size:13px;color:var(--muted2);line-height:1.6}
+.drop-text strong{color:var(--accent)}
+.sec-label{font-size:11px;font-weight:600;color:var(--muted2);text-transform:uppercase;letter-spacing:.06em}
+.table-wrap{overflow:auto;border:1px solid var(--border);border-radius:10px;max-height:280px}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{padding:8px 12px;text-align:left;font-size:10px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;background:var(--surface);border-bottom:1px solid var(--border);white-space:nowrap;position:sticky;top:0}
+td{padding:7px 12px;color:var(--text);border-bottom:1px solid var(--border);font-family:'DM Mono',monospace;font-size:11.5px}
+tr:last-child td{border-bottom:none}
+tr:hover td{background:rgba(255,255,255,.02)}
+.detected-cols{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.col-tag{display:inline-flex;align-items:center;gap:4px;background:var(--surface);border:1px solid var(--border2);border-radius:20px;padding:2px 9px;font-size:11px;color:var(--muted2)}
+.col-tag strong{color:var(--accent);font-weight:500}
+.empty-state{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;gap:10px;color:var(--muted2);padding:40px;text-align:center}
+.empty-state svg{width:32px;height:32px;color:var(--muted)}
+
+/* ANALYSIS */
+.analysis-area{flex:1;overflow-y:auto;padding:20px 24px}
+.summary-bar{background:rgba(79,142,247,.08);border:1px solid rgba(79,142,247,.2);border-radius:10px;padding:10px 14px;margin-bottom:18px;font-size:12.5px;color:var(--accent);line-height:1.5}
+.badge-row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+.badge{padding:4px 10px;border-radius:20px;font-size:11px;font-family:'DM Mono',monospace;font-weight:500}
+.metric-section{margin-bottom:22px}
+.ms-label{font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin-bottom:10px;display:flex;align-items:center;gap:8px}
+.ms-label::after{content:'';flex:1;height:1px;background:var(--border)}
+.metrics-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:10px}
+.mc{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:13px 14px;transition:border-color .15s}
+.mc.avail{cursor:pointer}
+.mc.avail:hover{border-color:var(--border2)}
+.mc.expanded{border-color:var(--accent)}
+.mc-label{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px}
+.mc-value{font-size:22px;font-weight:500;line-height:1}
+.mc-hint{font-size:10px;color:var(--muted);margin-top:4px}
+.mc-na{font-size:18px;color:var(--muted)}
+.mc-reason{font-size:10px;color:var(--muted);margin-top:3px;line-height:1.4}
+.mc-detail{margin-top:10px;padding:10px;background:var(--bg);border-radius:8px;border:1px solid var(--border);display:none}
+.mc-formula{font-size:11px;color:var(--muted2);margin-bottom:5px}
+.mc-calc{font-size:11px;color:var(--muted);font-family:'DM Mono',monospace;line-height:1.5}
+.analyzing{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;gap:14px;color:var(--muted2);padding:60px;text-align:center}
+.spinner{width:32px;height:32px;border:2px solid var(--border2);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.err-box{background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.2);border-radius:10px;padding:12px 14px;color:var(--danger);font-size:12.5px;margin-bottom:16px}
+
+/* CHAT */
+.chat-wrap{flex:1;display:flex;flex-direction:column;overflow:hidden}
+.chat-msgs{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:12px}
+.msg{display:flex;gap:8px;max-width:82%}
+.msg.user{align-self:flex-end;flex-direction:row-reverse}
+.msg.ai{align-self:flex-start}
+.msg-av{width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:600;flex-shrink:0}
+.msg.user .msg-av{background:rgba(79,142,247,.2);color:var(--accent)}
+.msg.ai .msg-av{background:var(--surface);border:1px solid var(--border2);color:var(--muted2)}
+.msg-av svg{width:11px;height:11px}
+.bubble{padding:9px 13px;border-radius:12px;font-size:12.5px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
+.msg.user .bubble{background:var(--accent);color:#fff;border-bottom-right-radius:3px}
+.msg.ai .bubble{background:var(--surface);border:1px solid var(--border);color:var(--text);border-bottom-left-radius:3px}
+.msg.ai.err .bubble{border-color:rgba(239,68,68,.3);background:rgba(239,68,68,.05);color:var(--danger)}
+.msg-meta{font-size:10px;color:var(--muted);margin-top:3px;padding:0 3px;font-family:'DM Mono',monospace}
+.msg.user .msg-meta{text-align:right}
+.chat-input-row{padding:12px 16px;border-top:1px solid var(--border);display:flex;gap:8px;align-items:flex-end;flex-shrink:0}
+.inp-wrap{flex:1;background:var(--surface);border:1px solid var(--border2);border-radius:12px;display:flex;align-items:center;padding:8px 13px;transition:border-color .15s}
+.inp-wrap:focus-within{border-color:var(--accent)}
+.chat-inp{flex:1;background:none;border:none;outline:none;font-size:13px;color:var(--text);font-family:'Instrument Sans',sans-serif;resize:none;max-height:80px;line-height:1.5}
+.chat-inp::placeholder{color:var(--muted)}
+.send-btn{width:33px;height:33px;border-radius:9px;background:var(--accent);border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.send-btn:disabled{opacity:.3;cursor:default}
+.send-btn svg{width:13px;height:13px;color:#fff}
+.typing span{display:inline-block;width:5px;height:5px;background:var(--muted);border-radius:50%;margin:0 2px;animation:blink 1.2s infinite}
+.typing span:nth-child(2){animation-delay:.2s}
+.typing span:nth-child(3){animation-delay:.4s}
+@keyframes blink{0%,80%,100%{opacity:.2}40%{opacity:1}}
+</style>
+</head>
+<body>
+
+<!-- SIDEBAR -->
+<aside class="sidebar">
+  <div class="logo">
+    <div class="logo-mark">
+      <svg viewBox="0 0 13 13" fill="none"><path d="M2 10L4.5 6.5L7 8.5L11 3" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <span class="logo-text">Pacific</span>
+  </div>
+  <div class="nav">
+    <div class="nav-lbl">Workspace</div>
+    <div class="ni active" id="sn-upload" onclick="setTab('upload')">
+      <svg viewBox="0 0 13 13" fill="none"><path d="M6.5 9V2M4 4.5L6.5 2L9 4.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/><path d="M2 11H11" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+      Upload
+    </div>
+    <div class="ni" id="sn-analysis" onclick="setTab('analysis')">
+      <svg viewBox="0 0 13 13" fill="none"><rect x="1.5" y="7.5" width="2" height="4" rx="1" stroke="currentColor" stroke-width="1.2"/><rect x="5.5" y="5" width="2" height="6.5" rx="1" stroke="currentColor" stroke-width="1.2"/><rect x="9.5" y="2" width="2" height="9.5" rx="1" stroke="currentColor" stroke-width="1.2"/></svg>
+      Analysis
+    </div>
+    <div class="ni" id="sn-chat" onclick="setTab('chat')">
+      <svg viewBox="0 0 13 13" fill="none"><path d="M2 9.5V3C2 2.4 2.4 2 3 2H10C10.6 2 11 2.4 11 3V8C11 8.6 10.6 9 10 9H4L2 11V9.5Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>
+      Chat
+    </div>
+    <div id="files-nav"></div>
+  </div>
+  <div class="sidebar-footer">
+    <div class="ollama-status" id="ollama-status">
+      <div class="ostatus-dot" id="ostatus-dot" style="background:var(--muted)"></div>
+      <span class="ostatus-text" id="ostatus-text">Checking Ollama…</span>
+    </div>
+  </div>
+</aside>
+
+<!-- MAIN -->
+<div class="main">
+  <div class="topbar">
+    <div class="tab active" id="tab-upload" onclick="setTab('upload')">Upload files</div>
+    <div class="tab" id="tab-analysis" onclick="setTab('analysis')">Analysis results</div>
+    <div class="tab" id="tab-chat" onclick="setTab('chat')">AI chat</div>
+    <div class="tab-spacer"></div>
+    <button class="run-btn" id="run-btn" onclick="runAnalysis()" disabled>
+      <svg viewBox="0 0 12 12" fill="none"><path d="M3 2L10 6L3 10V2Z" fill="currentColor"/></svg>
+      Run analysis
+    </button>
+  </div>
+
+  <div class="content">
+    <!-- UPLOAD TAB -->
+    <div id="view-upload" class="upload-area">
+      <div class="drop-zone" id="dropzone"
+        ondragover="event.preventDefault();this.classList.add('over')"
+        ondragleave="this.classList.remove('over')"
+        ondrop="onDrop(event)"
+        onclick="document.getElementById('fi').click()">
+        <input type="file" id="fi" accept=".csv,.xlsx,.xls,.txt" multiple style="display:none" onchange="onFileInput(this.files)"/>
+        <div class="drop-icons">
+          <div class="dtype"><div class="dtype-pill" style="background:rgba(34,197,94,.15);color:#22c55e">CSV</div><div class="dtype-ext">.csv</div></div>
+          <div class="dtype"><div class="dtype-pill" style="background:rgba(79,142,247,.15);color:#4f8ef7">XLSX</div><div class="dtype-ext">.xlsx</div></div>
+          <div class="dtype"><div class="dtype-pill" style="background:rgba(245,158,11,.15);color:#f59e0b">XLS</div><div class="dtype-ext">.xls</div></div>
+          <div class="dtype"><div class="dtype-pill" style="background:rgba(107,114,128,.15);color:#9ca3af">TXT</div><div class="dtype-ext">.txt</div></div>
+        </div>
+        <div class="drop-text"><strong>Click to upload</strong> or drag and drop your financial data<br><span style="font-size:11px;color:var(--muted)">CSV, Excel or text · Processed 100% locally on your machine</span></div>
+      </div>
+      <div id="upload-preview" style="display:none">
+        <div class="sec-label" style="margin-bottom:10px" id="preview-lbl">Data preview</div>
+        <div class="table-wrap" id="preview-tbl-wrap"><table id="preview-tbl"></table></div>
+        <div id="detected-cols" style="margin-top:10px"></div>
+      </div>
+      <div id="upload-hint" style="text-align:center;color:var(--muted);font-size:12px;padding:8px">Upload a file then click "Run analysis" — all calculations happen locally</div>
+    </div>
+
+    <!-- ANALYSIS TAB -->
+    <div id="view-analysis" style="display:none;flex:1;overflow:hidden;flex-direction:column">
+      <div id="analysis-inner" class="analysis-area">
+        <div class="empty-state">
+          <svg viewBox="0 0 26 26" fill="none"><rect x="3" y="3" width="20" height="20" rx="3" stroke="currentColor" stroke-width="1.5"/><path d="M8 17L11 12L14 15L18 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Upload a file and click "Run analysis"</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- CHAT TAB -->
+    <div id="view-chat" style="display:none;flex:1;overflow:hidden;flex-direction:column">
+  <div class="chat-wrap">
+    <div class="chat-msgs" id="chat-msgs">
+      <div class="empty-state">
+        <svg viewBox="0 0 26 26" fill="none"><path d="M4 18V6C4 5.4 4.4 5 5 5H21C21.6 5 22 5.4 22 6V16C22 16.6 21.6 17 21 17H7L4 20V18Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+        <span>Run an analysis first, then ask questions<br><span style="font-size:11px;color:var(--muted)">Suggested prompts will appear below the chat</span></span>
+      </div>
+    </div>
+
+    <!-- SUGGESTED PROMPTS BOX -->
+    <div class="prompts-box" id="prompts-box" style="display:none">
+      <div class="prompts-header">
+        <div class="prompts-title">
+          <svg viewBox="0 0 12 12" fill="none"><path d="M6 1L7.5 4.5H11L8.5 6.5L9.5 10L6 8L2.5 10L3.5 6.5L1 4.5H4.5L6 1Z" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>
+          Suggested questions
+        </div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <div class="news-pill" id="news-pill" style="display:none" title="Based on current news"></div>
+          <button class="refresh-btn" onclick="loadPrompts()" title="Refresh suggestions">
+            <svg viewBox="0 0 12 12" fill="none"><path d="M10 6C10 8.2 8.2 10 6 10C3.8 10 2 8.2 2 6C2 3.8 3.8 2 6 2C7.4 2 8.6 2.7 9.3 3.7" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><path d="M10 2V4H8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="prompts-chips" id="prompts-chips">
+        <div class="prompts-loading">Loading suggestions…</div>
+      </div>
+    </div>
+
+    <div class="chat-input-row">
+      <div class="inp-wrap">
+        <textarea class="chat-inp" id="chat-inp" placeholder="Ask about your financial data…" rows="1"
+          oninput="this.style.height='auto';this.style.height=Math.min(this.scrollHeight,80)+'px'"
+          onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendChat()}"></textarea>
+      </div>
+      <button class="send-btn" id="send-btn" onclick="sendChat()">
+        <svg viewBox="0 0 13 13" fill="none"><path d="M11.5 6.5L1.5 2L3.5 6.5L1.5 11L11.5 6.5Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+  </div>
+</div>
+  </div>
+</div>
+
+
+<script>
+
+const S = { files: [], activeIdx: null, results: null, messages: [], chatLoading: false };
+// ── SUGGESTED PROMPTS ──
+async function loadPrompts() {
+  const box = document.getElementById('prompts-box');
+  const chips = document.getElementById('prompts-chips');
+  if (!S.results) return;
+
+  box.style.display = '';
+  chips.innerHTML = '<div class="prompts-loading">Fetching news & generating suggestions…</div>';
+
+  try {
+    const r = await fetch('/api/prompts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ metrics: S.results.metrics })
+    });
+    const d = await r.json();
+
+    // Show news pill if themes detected
+    const pill = document.getElementById('news-pill');
+    if (d.news_themes && d.news_themes.length) {
+      pill.style.display = '';
+      pill.textContent = '📰 ' + d.news_themes[0];
+      pill.title = 'News context: ' + d.news_themes.join(', ');
+    } else {
+      pill.style.display = 'none';
+    }
+
+    if (d.prompts && d.prompts.length) {
+      chips.innerHTML = d.prompts.map(p =>
+        `<button class="prompt-chip" onclick="usePrompt(this)">${p}</button>`
+      ).join('');
+    } else {
+      chips.innerHTML = '<div class="prompts-loading">No suggestions available — try running analysis first</div>';
+    }
+  } catch(e) {
+    chips.innerHTML = `<div class="prompts-loading" style="color:var(--danger)">Could not load suggestions: ${e.message}</div>`;
+  }
+}
+
+function usePrompt(el) {
+  const inp = document.getElementById('chat-inp');
+  inp.value = el.textContent;
+  inp.style.height = 'auto';
+  inp.style.height = Math.min(inp.scrollHeight, 80) + 'px';
+  inp.focus();
+  // Auto-send after a brief moment so user sees it
+  setTimeout(() => sendChat(), 150);
+}
+
+// ── TAB ROUTING ──
+function setTab(t) {
+  ['upload','analysis','chat'].forEach(v => {
+    const el = document.getElementById('view-'+v);
+    if (el) el.style.display = 'none';
+    const tb = document.getElementById('tab-'+v);
+    if (tb) tb.classList.remove('active');
+    const sn = document.getElementById('sn-'+v);
+    if (sn) sn.classList.remove('active');
+  });
+  const ve = document.getElementById('view-'+t);
+  if (ve) { ve.style.display='flex'; ve.style.flexDirection='column'; }
+  const tb = document.getElementById('tab-'+t);
+  if (tb) tb.classList.add('active');
+  const sn = document.getElementById('sn-'+t);
+  if (sn) sn.classList.add('active');
+}
+
+// ── FILE HANDLING ──
+function onDrop(e) { e.preventDefault(); document.getElementById('dropzone').classList.remove('over'); uploadFiles(e.dataTransfer.files); }
+function onFileInput(fl) { uploadFiles(fl); }
+
+async function uploadFiles(fileList) {
+  for (const f of Array.from(fileList)) {
+    const fd = new FormData(); fd.append('file', f);
+    try {
+      const r = await fetch('/api/upload', { method:'POST', body:fd });
+      const d = await r.json();
+      if (d.error) { alert('Error: ' + d.error); continue; }
+      S.files.push({ name:f.name, file:f, preview:d.preview, columns:d.columns, detected:d.detected, col_map:d.column_mapping });
+      S.activeIdx = S.files.length - 1;
+      renderFileList();
+      showPreview();
+      document.getElementById('run-btn').disabled = false;
+    } catch(e) { alert('Upload failed: ' + e.message); }
+  }
+}
+
+function renderFileList() {
+  const nav = document.getElementById('files-nav');
+  if (!S.files.length) { nav.innerHTML=''; return; }
+  const colorsMap = { CSV:['rgba(34,197,94,.15)','#22c55e'], XLSX:['rgba(79,142,247,.15)','#4f8ef7'], XLS:['rgba(245,158,11,.15)','#f59e0b'], TXT:['rgba(107,114,128,.15)','#9ca3af'] };
+  nav.innerHTML = `<div class="nav-lbl" style="margin-top:4px">Files</div>` +
+    S.files.map((f,i) => {
+      const ext = f.name.split('.').pop().toUpperCase();
+      const [bg,fg] = colorsMap[ext] || colorsMap.TXT;
+      return `<div class="file-item ${i===S.activeIdx?'active':''}" onclick="setActive(${i})">
+        <div class="fi-icon" style="background:${bg};color:${fg}">${ext}</div>
+        <div><div class="fi-name">${f.name}</div><div class="fi-meta">${f.preview.length} rows</div></div>
+      </div>`;
+    }).join('');
+}
+
+function setActive(idx) { S.activeIdx = idx; renderFileList(); showPreview(); }
+
+function showPreview() {
+  const f = S.files[S.activeIdx]; if (!f) return;
+  document.getElementById('upload-hint').style.display='none';
+  document.getElementById('upload-preview').style.display='';
+  document.getElementById('preview-lbl').textContent = `Preview — ${f.name} (${f.preview.length}+ rows, ${f.columns.length} columns)`;
+  const tbl = document.getElementById('preview-tbl');
+  const thead = `<thead><tr>${f.columns.map(c=>`<th>${c}</th>`).join('')}</tr></thead>`;
+  const tbody = f.preview.slice(0,25).map(r=>`<tr>${f.columns.map(c=>`<td>${r[c]!==undefined&&r[c]!==''?r[c]:'—'}</td>`).join('')}</tr>`).join('');
+  tbl.innerHTML = thead + `<tbody>${tbody}</tbody>`;
+  const dc = document.getElementById('detected-cols');
+  if (f.detected && f.detected.length) {
+    dc.innerHTML = `<div style="font-size:10px;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:.06em;font-weight:600">Detected financial columns</div>
+      <div class="detected-cols">${Object.entries(f.col_map).map(([col,concept])=>`<div class="col-tag"><strong>${col}</strong> → ${concept}</div>`).join('')}</div>`;
+  } else {
+    dc.innerHTML = `<div style="font-size:11px;color:var(--warn)">⚠ No standard financial columns detected. Rename columns to match: Revenue, COGS, Net Income, Total Assets, etc.</div>`;
+  }
+}
+
+// ── ANALYSIS ──
+async function runAnalysis() {
+  const f = S.files[S.activeIdx]; if (!f) return;
+  setTab('analysis');
+  document.getElementById('analysis-inner').innerHTML = `<div class="analyzing"><div class="spinner"></div><div>Calculating metrics for ${f.name}…<br><span style="font-size:11px;color:var(--muted)">All math runs locally in Python — no AI required</span></div></div>`;
+
+  const fd = new FormData(); fd.append('file', f.file);
+  try {
+    const r = await fetch('/api/analyze', { method:'POST', body:fd });
+    const d = await r.json();
+    if (d.error) {
+      document.getElementById('analysis-inner').innerHTML = `<div class="analysis-area"><div class="err-box">Error: ${d.error}</div></div>`;
+      return;
+    }
+    S.results = d;
+    renderAnalysis(d);
+    initChat(d, f);
+  } catch(e) {
+    document.getElementById('analysis-inner').innerHTML = `<div class="analysis-area"><div class="err-box">Failed to reach server: ${e.message}</div></div>`;
+  }
+}
+
+function fmt(v, unit) {
+  if (v===null||v===undefined) return '—';
+  const n = parseFloat(v); if (isNaN(n)) return String(v);
+  if (unit==='%') return n.toFixed(2)+'%';
+  if (unit==='$') {
+    if (Math.abs(n)>=1e9) return '$'+(n/1e9).toFixed(2)+'B';
+    if (Math.abs(n)>=1e6) return '$'+(n/1e6).toFixed(2)+'M';
+    if (Math.abs(n)>=1e3) return '$'+(n/1e3).toFixed(1)+'K';
+    return '$'+n.toFixed(0).replace(/\B(?=(\d{3})+(?!\d))/g,',');
+  }
+  if (unit==='x') return n.toFixed(2)+'x';
+  return n.toFixed(2);
+}
+
+function valColor(label, val) {
+  const n = parseFloat(val); if (isNaN(n)) return 'var(--text)';
+  const pos = ['margin','roe','roa','growth','cagr','irr','free cash','cash flow','npv'];
+  if (pos.some(k=>label.toLowerCase().includes(k))) return n>=0?'var(--green)':'var(--danger)';
+  if (label.toLowerCase().includes('debt')) return n<=1.5?'var(--green)':n<=3?'var(--warn)':'var(--danger)';
+  if (label.toLowerCase().includes('current ratio')) return n>=2?'var(--green)':n>=1?'var(--warn)':'var(--danger)';
+  return 'var(--text)';
+}
+
+function metricCard(label, data) {
+  if (!data) return '';
+  const avail = data.available;
+  const vc = avail ? valColor(label, data.value) : 'var(--muted)';
+  const detail = avail && data.formula ? `<div class="mc-detail"><div class="mc-formula"><strong>Formula:</strong> ${data.formula}</div>${data.calculation?`<div class="mc-calc">${data.calculation}</div>`:''}</div>` : '';
+  return `<div class="mc ${avail?'avail':''}" onclick="${avail?'toggleCard(this)':''}">
+    <div class="mc-label">${label}</div>
+    ${avail
+      ? `<div class="mc-value" style="color:${vc}">${fmt(data.value,data.unit)}</div><div class="mc-hint">Click for formula & calculation</div>${detail}`
+      : `<div class="mc-na">—</div><div class="mc-reason">${data.reason||'Data not available'}</div>`}
+  </div>`;
+}
+
+function toggleCard(el) {
+  el.classList.toggle('expanded');
+  const d = el.querySelector('.mc-detail');
+  if (d) d.style.display = d.style.display==='block'?'none':'block';
+}
+
+function renderAnalysis(d) {
+  const m = d.metrics;
+  const sections = [
+    { label:'Profitability', items:[['Gross Margin',m.profitability?.gross_margin],['Net Margin',m.profitability?.net_margin],['EBITDA Margin',m.profitability?.ebitda_margin],['ROE',m.profitability?.roe],['ROA',m.profitability?.roa]] },
+    { label:'Financial Health', items:[['Current Ratio',m.financial_health?.current_ratio],['Debt-to-Equity',m.financial_health?.debt_to_equity],['Free Cash Flow',m.financial_health?.free_cash_flow]] },
+    { label:'Returns & Growth', items:[['YoY Revenue Growth',m.growth?.yoy_revenue_growth],['CAGR',m.growth?.cagr],['IRR',m.growth?.irr],['NPV',m.growth?.npv]] }
+  ];
+  const sectHTML = sections.map(s => {
+    const cards = s.items.filter(([,d])=>d).map(([l,d])=>metricCard(l,d)).join('');
+    return `<div class="metric-section"><div class="ms-label">${s.label}</div><div class="metrics-grid">${cards}</div></div>`;
+  }).join('');
+
+  const colTags = d.column_mapping ? Object.entries(d.column_mapping).map(([c,k])=>`<div class="col-tag"><strong>${c}</strong> → ${k}</div>`).join('') : '';
+
+  document.getElementById('analysis-inner').innerHTML = `
+    <div class="summary-bar">▸ ${d.summary||'Analysis complete'}</div>
+    <div class="badge-row">
+      <span class="badge" style="background:rgba(79,142,247,.12);color:var(--accent)">${d.available_count} metrics calculated</span>
+      <span class="badge" style="background:rgba(34,197,94,.1);color:var(--green)">${d.rows} rows processed</span>
+      <span class="badge" style="background:rgba(107,114,128,.1);color:var(--muted2)">100% local computation</span>
+    </div>
+    ${colTags?`<div style="margin-bottom:18px"><div style="font-size:10px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px">Column mapping</div><div class="detected-cols">${colTags}</div></div>`:''}
+    ${sectHTML}`;
+}
+
+// ── CHAT ──
+function initChat(results, file) {
+  S.messages = [{ role:'assistant', content:`Analysis complete for ${file.name}.\n${results.summary||''}\n\nI calculated ${results.available_count} metrics from your actual data. Click any metric card to see the exact formula and calculation.\n\nNote: Chat uses Ollama running locally. Check the sidebar for its status.` }];
+  renderMsgs();
+  loadPrompts();
+}
+
+function renderMsgs() {
+  const c = document.getElementById('chat-msgs');
+  if (!S.messages.length) return;
+  c.innerHTML = S.messages.map(m => {
+    const isAI = m.role==='assistant', isErr = m.error;
+    const txt = m.content.replace(/\*\*(.*?)\*\*/g,'<strong>$1</strong>');
+    return `<div class="msg ${isAI?'ai':'user'}${isErr?' err':''}">
+      <div class="msg-av">${isAI?`<svg viewBox="0 0 11 11" fill="none"><path d="M1.5 8.5L3.5 5.5L6 7L9.5 3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`:'AP'}</div>
+      <div><div class="bubble">${txt}</div><div class="msg-meta">${nowStr()}</div></div>
+    </div>`;
+  }).join('');
+  if (S.chatLoading) c.innerHTML += `<div class="msg ai"><div class="msg-av"><svg viewBox="0 0 11 11" fill="none"><path d="M1.5 8.5L3.5 5.5L6 7L9.5 3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div class="bubble"><div class="typing"><span></span><span></span><span></span></div></div></div>`;
+  c.scrollTop = c.scrollHeight;
+}
+
+async function sendChat() {
+  const inp = document.getElementById('chat-inp');
+  const txt = inp.value.trim(); if (!txt||S.chatLoading) return;
+  inp.value=''; inp.style.height='auto';
+  S.messages.push({ role:'user', content:txt });
+  S.chatLoading = true; renderMsgs(); setTab('chat');
+
+  const f = S.files[S.activeIdx];
+  const ctx = f ? `File: ${f.name} | Columns: ${f.columns.join(', ')}\n${S.results?'Metrics:\n'+JSON.stringify(S.results.metrics,null,2):''}` : 'No file.';
+  try {
+    const r = await fetch('/api/chat', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ messages:S.messages.map(m=>({role:m.role,content:m.content})), context:ctx })
+    });
+    const d = await r.json();
+    S.messages.push({ role:'assistant', content:d.reply, error:d.error });
+  } catch(e) {
+    S.messages.push({ role:'assistant', content:'Server error: '+e.message, error:true });
+  }
+  S.chatLoading=false; renderMsgs();
+}
+
+// ── OLLAMA STATUS ──
+async function checkOllama() {
+  try {
+    const r = await fetch('/api/status');
+    const d = await r.json();
+    const dot = document.getElementById('ostatus-dot');
+    const txt = document.getElementById('ostatus-text');
+    if (d.ollama) {
+      dot.style.background = 'var(--green)';
+      const m = d.models.find(m=>m.includes('llama')||m.includes('phi')||m.includes('qwen')) || d.models[0];
+      txt.textContent = m ? m.split(':')[0] + ' ready' : 'Ollama ready';
+    } else {
+      dot.style.background = 'var(--warn)';
+      txt.textContent = 'Ollama offline';
+    }
+  } catch {
+    document.getElementById('ostatus-dot').style.background='var(--muted)';
+    document.getElementById('ostatus-text').textContent='Ollama unknown';
+  }
+}
+
+function nowStr() { return new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}); }
+
+setTab('upload');
+checkOllama();
+setInterval(checkOllama, 10000);
+</script>
+</body>
+</html>
