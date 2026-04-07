@@ -6,6 +6,26 @@
 <title>Pacific — Financial Analyzer</title>
 <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Mono:wght@300;400;500&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
+  /*for having the news article be hyperlinked*/
+  .prompt-chip-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.prompt-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  color: var(--accent);
+  opacity: 0.7;
+  text-decoration: none;
+  padding: 0 4px;
+  transition: opacity .15s;
+  width: fit-content;
+}
+.prompt-source:hover { opacity: 1; text-decoration: underline; }
+.prompt-source svg { width: 9px; height: 9px; flex-shrink: 0; }
   /* SUGGESTED PROMPTS */
 .prompts-box {
   margin: 12px 16px 0;
@@ -369,13 +389,46 @@ async function loadPrompts() {
       pill.style.display = 'none';
     }
 
+    // if (d.prompts && d.prompts.length) {
+    //   chips.innerHTML = d.prompts.map(p =>
+    //     `<button class="prompt-chip" onclick="usePrompt(this)">${p}</button>`
+    //   ).join('');
+    // } else {
+    //   chips.innerHTML = '<div class="prompts-loading">No suggestions available — try running analysis first</div>';
+    // }
     if (d.prompts && d.prompts.length) {
-      chips.innerHTML = d.prompts.map(p =>
-        `<button class="prompt-chip" onclick="usePrompt(this)">${p}</button>`
-      ).join('');
-    } else {
-      chips.innerHTML = '<div class="prompts-loading">No suggestions available — try running analysis first</div>';
-    }
+  console.log('RAW PROMPTS:', JSON.stringify(d.prompts, null, 2));
+  chips.innerHTML = d.prompts
+  .filter(p => p !== null && p !== undefined)
+  .map(p => {
+    // Force text to always be a plain string no matter what
+    const text = typeof p === 'string' ? p
+               : typeof p?.text === 'string' ? p.text
+               : null;
+
+    // Skip this item entirely if we can't get a valid string
+    if (!text) return '';
+
+    const source = p?.source || null;
+    const url    = p?.url    || null;
+
+    const sourceHtml = url
+      ? `<a class="prompt-source" href="${url}" target="_blank" onclick="event.stopPropagation()">
+           <svg viewBox="0 0 10 10" fill="none"><path d="M4 2H2C1.4 2 1 2.4 1 3V8C1 8.6 1.4 9 2 9H7C7.6 9 8 8.6 8 8V6M6 1H9M9 1V4M9 1L4.5 5.5" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
+           ${source ? source.slice(0, 55) + (source.length > 55 ? '…' : '') : 'Source'}
+         </a>`
+      : '';
+
+    return `<div class="prompt-chip-wrap">
+      <button class="prompt-chip" onclick="usePrompt(this)" data-text="${text.replace(/"/g,'&quot;')}">${text}</button>
+      ${sourceHtml}
+    </div>`;
+  })
+  .filter(html => html !== '')
+  .join('');
+} else {
+  chips.innerHTML = '<div class="prompts-loading">No suggestions available — try running analysis first</div>';
+}
   } catch(e) {
     chips.innerHTML = `<div class="prompts-loading" style="color:var(--danger)">Could not load suggestions: ${e.message}</div>`;
   }
@@ -383,18 +436,58 @@ async function loadPrompts() {
 
 function usePrompt(el) {
   const inp = document.getElementById('chat-inp');
-  inp.value = el.textContent;
+  
+  // Always read from data-text attribute, never textContent
+  const text = el.getAttribute('data-text');
+  if (!text) return;
+  
+  inp.value = text;
   inp.style.height = 'auto';
   inp.style.height = Math.min(inp.scrollHeight, 80) + 'px';
   inp.focus();
 
-  // Replace this chip with a loading state, then fetch a replacement
-  el.style.opacity = '0.4';
-  el.style.pointerEvents = 'none';
-  el.textContent = 'Loading replacement…';
+  const wrap = el.closest('.prompt-chip-wrap');
+  if (wrap) {
+    wrap.style.opacity = '0.4';
+    wrap.style.pointerEvents = 'none';
+    el.textContent = 'Loading replacement…';
+    fetchOneReplacement(wrap);
+  }
 
-  fetchOneReplacement(el);
   setTimeout(() => sendChat(), 150);
+}
+
+async function fetchOneReplacement(wrapEl) {
+  try {
+    const r = await fetch('/api/prompts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ metrics: S.results?.metrics, exclude: currentPrompts() })
+    });
+    const d = await r.json();
+    const showing = currentPrompts();
+    const fresh = d.prompts?.find(p => !showing.includes(p.text));
+    if (fresh) {
+      const sourceHtml = fresh.url
+        ? `<a class="prompt-source" href="${fresh.url}" target="_blank" onclick="event.stopPropagation()">
+             <svg viewBox="0 0 10 10" fill="none"><path d="M4 2H2C1.4 2 1 2.4 1 3V8C1 8.6 1.4 9 2 9H7C7.6 9 8 8.6 8 8V6M6 1H9M9 1V4M9 1L4.5 5.5" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
+             ${fresh.source ? fresh.source.slice(0,55)+'…' : 'Source'}
+           </a>`
+        : '';
+      wrapEl.innerHTML = `<button class="prompt-chip" onclick="usePrompt(this)" data-text="${fresh.text.replace(/"/g,'&quot;')}">${fresh.text}</button>${sourceHtml}`;
+      wrapEl.style.opacity = '1';
+      wrapEl.style.pointerEvents = 'auto';
+    } else {
+      wrapEl.remove();
+    }
+  } catch {
+    wrapEl.remove();
+  }
+}
+
+function currentPrompts() {
+  return Array.from(document.querySelectorAll('.prompt-chip'))
+    .map(el => ({ text: el.dataset.text || el.textContent }));
 }
 
 async function fetchOneReplacement(chipEl) {

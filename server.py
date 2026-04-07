@@ -365,7 +365,6 @@ NEWS_FEEDS = [
 
 @app.route("/api/news-debug")
 def news_debug():
-    # Force clear cache first
     _news_cache["fetched_at"] = None
     _news_cache["headlines"] = []
     headlines = fetch_headlines()
@@ -391,10 +390,12 @@ def fetch_headlines():
             items = root.findall(".//item")
             for item in items[:10]:
                 title = item.findtext("title")
+                link  = item.findtext("link") or ""
                 if title:
                     clean = title.split(" - ")[0].strip()
-                    if clean and clean not in headlines:
-                        headlines.append(clean)
+                    # Avoid duplicates
+                    if clean and not any(h["title"] == clean for h in headlines):
+                        headlines.append({"title": clean, "url": link})
             print(f"[news] Got {len(items)} items from {url}")
         except Exception as e:
             print(f"[news] Failed {url}: {e}")
@@ -474,27 +475,27 @@ FINANCIAL_THEMES = [
 ]
 
 def build_prompts(metrics, headlines):
-    """
-    Build 5-6 contextual prompt suggestions combining:
-    - The user's actual calculated metrics
-    - Detected news themes
-    Uses Ollama if available, otherwise rule-based fallback.
-    """
-    # Detect which news themes are present
+    # headlines is now list of {"title": ..., "url": ...}
     active_themes = []
     seen_descriptions = set()
-    hl_lower = " ".join(headlines).lower()
+    # Map theme description -> source article
+    theme_sources = {}
 
-    for keyword, description in FINANCIAL_THEMES:
-        if keyword in hl_lower and description not in seen_descriptions:
-            active_themes.append(description)
-            seen_descriptions.add(description)
-            if len(active_themes) >= 5:  # cap at 5 themes
-                break
+    for item in headlines:
+        title_lower = item["title"].lower()
+        for keyword, description in FINANCIAL_THEMES:
+            if keyword in title_lower and description not in seen_descriptions:
+                active_themes.append(description)
+                seen_descriptions.add(description)
+                theme_sources[description] = {"title": item["title"], "url": item["url"]}
+                if len(active_themes) >= 5:
+                    break
+        if len(active_themes) >= 5:
+            break
 
     print(f"[prompts] Headlines scanned: {len(headlines)}")
     print(f"[prompts] Themes detected: {active_themes}")
-    # Pull available metric values
+
     avail = {}
     if metrics:
         for section in metrics.values():
@@ -502,7 +503,18 @@ def build_prompts(metrics, headlines):
                 if isinstance(v, dict) and v.get("available"):
                     avail[k] = v
 
-    # Try Ollama first for smarter prompts
+    # prompts now stored as {"text": ..., "source": ..., "url": ...}
+    prompts = []
+
+    def add(text, theme=None):
+        source = theme_sources.get(theme, None) if theme else None
+        prompts.append({
+            "text": text,
+            "source": source["title"] if source else None,
+            "url":    source["url"]   if source else None,
+        })
+
+    # Try Ollama first
     if avail:
         metric_summary = ", ".join(
             f"{k.replace('_',' ')}: {v['value']}{v['unit']}"
@@ -513,13 +525,10 @@ def build_prompts(metrics, headlines):
             if active_themes else "No major macro news detected."
         )
         prompt = f"""You are a CFO advisor. Given these financial metrics: {metric_summary}
-
-        
 And this macro context: {news_ctx}
 
 Generate exactly 5 sharp, specific questions a CFO should ask to stress-test and 
-deepen understanding of this data. Each question should be actionable and reference 
-specific numbers or macro events where relevant.
+deepen understanding of this data. Reference specific numbers or macro events where relevant.
 
 Return ONLY a JSON array of 5 strings, no other text:
 ["question 1", "question 2", "question 3", "question 4", "question 5"]"""
@@ -533,87 +542,86 @@ Return ONLY a JSON array of 5 strings, no other text:
             }, timeout=20)
             if resp.status_code == 200:
                 raw = resp.json().get("response", "").strip()
-                # Extract JSON array
                 start, end = raw.find("["), raw.rfind("]")
                 if start != -1 and end != -1:
                     questions = json.loads(raw[start:end+1])
                     if isinstance(questions, list) and len(questions) >= 3:
-                        return {"prompts": questions[:6], "news_themes": active_themes[:4], "headlines": headlines[:5]}
+                        # Pair each Ollama question with the most relevant news source
+                        result = []
+                        for i, q in enumerate(questions[:6]):
+                            # Try to match question to a theme source
+                            matched_source = None
+                            matched_url = None
+                            q_lower = q.lower()
+                            for theme, src in theme_sources.items():
+                                keyword = theme.split()[0]
+                                if keyword in q_lower:
+                                    matched_source = src["title"]
+                                    matched_url = src["url"]
+                                    break
+                            result.append({
+                                "text": q,
+                                "source": matched_source,
+                                "url": matched_url
+                            })
+                        # Normalize — ensure every item is an object with text/source/url
+            normalized = []
+            for item in result:
+                if isinstance(item, str):
+                    normalized.append({"text": item, "source": None, "url": None})
+                elif isinstance(item, dict):
+                    normalized.append({
+                        "text":   item.get("text", str(item)),
+                        "source": item.get("source", None),
+                        "url":    item.get("url", None),
+                    })
+            return {"prompts": normalized, "news_themes": active_themes[:4], "headlines": [h["title"] for h in headlines[:5]]}
         except Exception:
             pass
-            
-    # ── RULE-BASED FALLBACK (no Ollama needed) ──
-    prompts = []
 
-    # Metric-based questions
+    # Rule-based fallback
     if "gross_margin" in avail:
         v = avail["gross_margin"]["value"]
         if v < 30:
-            prompts.append(f"Gross margin is only {v:.1f}% — which cost categories are driving this below industry average?")
-        elif v > 60:
-            prompts.append(f"Gross margin is strong at {v:.1f}% — how sustainable is this if input costs rise?")
+            add(f"Gross margin is only {v:.1f}% — which cost categories are driving this below industry average?")
         else:
-            prompts.append(f"With gross margin at {v:.1f}%, what would a 5% rise in COGS do to net profitability?")
+            add(f"With gross margin at {v:.1f}%, what would a 5% rise in COGS do to net profitability?")
 
     if "current_ratio" in avail:
         v = avail["current_ratio"]["value"]
         if v < 1.5:
-            prompts.append(f"Current ratio of {v:.2f}x is tight — what's the plan if a major customer delays payment by 60 days?")
+            add(f"Current ratio of {v:.2f}x is tight — what's the plan if a major customer delays payment by 60 days?")
         else:
-            prompts.append(f"Current ratio is {v:.2f}x — are we holding too much idle cash that could be deployed?")
+            add(f"Current ratio is {v:.2f}x — are we holding too much idle cash that could be deployed?")
 
     if "debt_to_equity" in avail:
         v = avail["debt_to_equity"]["value"]
-        prompts.append(f"Debt-to-equity is {v:.2f}x — how does our debt structure hold up if interest rates rise another 100bps?")
+        add(f"Debt-to-equity is {v:.2f}x — how does our debt structure hold up if interest rates rise another 100bps?")
 
     if "cagr" in avail:
         v = avail["cagr"]["value"]
-        prompts.append(f"CAGR is {v:.1f}% — is this growth organic, or driven by acquisitions or pricing power?")
+        add(f"CAGR is {v:.1f}% — is this growth organic or driven by acquisitions and pricing power?")
 
     if "free_cash_flow" in avail:
         v = avail["free_cash_flow"]["value"]
-        direction = "positive" if v > 0 else "negative"
-        prompts.append(f"Free cash flow is {direction} — what are the top 3 uses of capital we should prioritize?")
+        add(f"Free cash flow is {'positive' if v > 0 else 'negative'} — what are the top 3 uses of capital we should prioritize?")
 
-    # News-based questions
-    if "tariffs are rising" in active_themes:
-        prompts.append("With tariffs rising, how exposed is our cost base to imported components or cross-border suppliers?")
-    if "interest rates are shifting" in active_themes:
-        prompts.append("Given Fed rate movements, should we refinance any floating-rate debt before the next decision?")
-    if "inflation remains elevated" in active_themes:
-        prompts.append("With inflation still elevated, are our pricing contracts indexed, or are we absorbing margin compression?")
-    if "oil prices are volatile" in active_themes:
-        prompts.append("Oil price volatility is in the news — what's our direct and indirect energy cost exposure?")
-    if "recession risks are growing" in active_themes:
-        prompts.append("With recession risk rising, do we have 12 months of runway at current burn, and what triggers our contingency plan?")
-    if "supply chains are under pressure" in active_themes:
-        prompts.append("Supply chain stress is elevated globally — which of our key inputs are single-sourced and most at risk?")
+    # News-triggered questions with source attribution
+    for theme, description in [
+        ("tariffs are rising",              "With tariffs rising, how exposed is our cost base to imported components?"),
+        ("tax policy is changing",          "With tax policy shifting, have we modeled the impact on our effective tax rate and net margin?"),
+        ("economic conditions are shifting","Given uncertain economic conditions, which revenue stream is most cyclical and what's our downside scenario?"),
+        ("interest rates are shifting",     "Given rate movements, should we refinance any floating-rate debt before the next Fed decision?"),
+        ("inflation remains elevated",      "With inflation still elevated, are our pricing contracts indexed or are we absorbing margin compression?"),
+        ("oil prices are volatile",         "Oil volatility is in the news — what's our direct and indirect energy cost exposure as a % of COGS?"),
+        ("recession risks are growing",     "With recession risk rising, do we have 12 months of runway at current burn, and what triggers our contingency plan?"),
+        ("supply chains are under pressure","Supply chain stress is elevated — which key inputs are single-sourced and most at risk?"),
+        ("business conditions are changing","With business conditions shifting, which of our assumptions in the annual plan are now most at risk?"),
+    ]:
+        if theme in active_themes and len(prompts) < 6:
+            add(description, theme)
 
-    # Always-useful deep questions
-    always = [
-        "Which single business unit or product line is most responsible for our profitability, and what's its risk profile?",
-        "If our top 3 customers each reduced orders by 20%, what happens to our break-even point?",
-        "What's our working capital cycle, and where is cash getting stuck the longest?",
-        "How does our margin profile compare to the closest public-company peers in our sector?",
-        "What would we need to believe for our growth rate to be 2x current — is it realistic in 3 years?",
-    ]
-    for q in always:
-        if len(prompts) < 6:
-            prompts.append(q)
-
-    # News-aware always-useful questions
-    always = []
-
-    if active_themes:
-        always.append(
-            f"Given that {active_themes[0]}, which line items in our P&L are most directly exposed and by how much?"
-        )
-    if len(active_themes) > 1:
-        always.append(
-            f"With {active_themes[1]}, what's our hedging or contingency strategy, and is it documented in board materials?"
-        )
-
-    # Fill remaining slots with universal deep questions
+    # Universal fallbacks
     universal = [
         "Which single business unit is most responsible for our profitability, and what is its risk profile?",
         "If our top 3 customers each reduced orders by 20%, what happens to our break-even point?",
@@ -624,12 +632,19 @@ Return ONLY a JSON array of 5 strings, no other text:
     ]
     for q in universal:
         if len(prompts) < 6:
-            prompts.append(q)
-    for q in always:
-        if len(prompts) < 6:
-            prompts.append(q)
+            add(q)
 
-    return {"prompts": prompts[:6], "news_themes": active_themes[:4], "headlines": headlines[:5]}
+        normalized = []
+    for item in prompts[:6]:
+        if isinstance(item, str):
+            normalized.append({"text": item, "source": None, "url": None})
+        elif isinstance(item, dict):
+            normalized.append({
+                "text":   item.get("text", str(item)),
+                "source": item.get("source", None),
+                "url":    item.get("url", None),
+            })
+    return {"prompts": normalized, "news_themes": active_themes[:4], "headlines": [h["title"] for h in headlines[:5]]}
 
 
 @app.route("/api/prompts", methods=["POST"])
