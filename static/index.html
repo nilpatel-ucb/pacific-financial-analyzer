@@ -387,8 +387,42 @@ function usePrompt(el) {
   inp.style.height = 'auto';
   inp.style.height = Math.min(inp.scrollHeight, 80) + 'px';
   inp.focus();
-  // Auto-send after a brief moment so user sees it
+
+  // Replace this chip with a loading state, then fetch a replacement
+  el.style.opacity = '0.4';
+  el.style.pointerEvents = 'none';
+  el.textContent = 'Loading replacement…';
+
+  fetchOneReplacement(el);
   setTimeout(() => sendChat(), 150);
+}
+
+async function fetchOneReplacement(chipEl) {
+  try {
+    const r = await fetch('/api/prompts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ metrics: S.results?.metrics, exclude: currentPrompts() })
+    });
+    const d = await r.json();
+    // Pick first prompt that isn't already showing
+    const showing = currentPrompts();
+    const fresh = d.prompts?.find(p => !showing.includes(p));
+    if (fresh) {
+      chipEl.textContent = fresh;
+      chipEl.style.opacity = '1';
+      chipEl.style.pointerEvents = 'auto';
+    } else {
+      chipEl.remove();
+    }
+  } catch {
+    chipEl.remove();
+  }
+}
+
+function currentPrompts() {
+  return Array.from(document.querySelectorAll('.prompt-chip'))
+    .map(el => el.textContent);
 }
 
 // ── TAB ROUTING ──

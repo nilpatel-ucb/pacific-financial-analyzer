@@ -358,55 +358,119 @@ import xml.etree.ElementTree as ET
 from datetime import datetime
 
 NEWS_FEEDS = [
-    "https://feeds.reuters.com/reuters/businessNews",
-    "https://feeds.bbci.co.uk/news/business/rss.xml",
-    "https://feeds.reuters.com/reuters/USmarkets",
+    "https://news.google.com/rss/search?q=business+economy+finance&hl=en-US&gl=US&ceid=US:en",
+    "https://news.google.com/rss/search?q=tariffs+trade+inflation&hl=en-US&gl=US&ceid=US:en",
+    "https://news.google.com/rss/search?q=stock+market+interest+rates&hl=en-US&gl=US&ceid=US:en",
 ]
+
+@app.route("/api/news-debug")
+def news_debug():
+    # Force clear cache first
+    _news_cache["fetched_at"] = None
+    _news_cache["headlines"] = []
+    headlines = fetch_headlines()
+    return jsonify({"count": len(headlines), "headlines": headlines})
 
 _news_cache = {"headlines": [], "fetched_at": None}
 
 def fetch_headlines():
-    """Fetch top business headlines from free RSS feeds. Caches for 30 min."""
     now = datetime.now()
     if _news_cache["fetched_at"] and (now - _news_cache["fetched_at"]).seconds < 1800:
         return _news_cache["headlines"]
 
     headlines = []
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    }
+
     for url in NEWS_FEEDS:
         try:
-            req_obj = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req_obj, timeout=5) as resp:
-                tree = ET.parse(resp)
-                root = tree.getroot()
-                # Handle both RSS and Atom
-                items = root.findall(".//item") or root.findall(".//{http://www.w3.org/2005/Atom}entry")
-                for item in items[:8]:
-                    title = item.findtext("title") or item.findtext("{http://www.w3.org/2005/Atom}title")
-                    if title:
-                        headlines.append(title.strip())
-        except Exception:
+            response = req.get(url, headers=headers, timeout=8)
+            response.raise_for_status()
+            root = ET.fromstring(response.content)
+            items = root.findall(".//item")
+            for item in items[:10]:
+                title = item.findtext("title")
+                if title:
+                    clean = title.split(" - ")[0].strip()
+                    if clean and clean not in headlines:
+                        headlines.append(clean)
+            print(f"[news] Got {len(items)} items from {url}")
+        except Exception as e:
+            print(f"[news] Failed {url}: {e}")
             continue
 
-    _news_cache["headlines"] = headlines[:20]
+    _news_cache["headlines"] = headlines[:25]
     _news_cache["fetched_at"] = now
+    print(f"[news] Total headlines cached: {len(headlines)}")
     return _news_cache["headlines"]
-
+#themes the code uses in order to be able to see what can effect the industry we are in, we can customize this per our 
+# various clients
 
 FINANCIAL_THEMES = [
-    ("tariff",      "tariffs are rising"),
-    ("trade war",   "trade tensions are escalating"),
-    ("inflation",   "inflation remains elevated"),
-    ("rate",        "interest rates are shifting"),
-    ("oil",         "oil prices are volatile"),
-    ("recession",   "recession risks are growing"),
-    ("dollar",      "the dollar is strengthening"),
-    ("supply chain","supply chains are under pressure"),
-    ("layoff",      "tech layoffs are increasing"),
-    ("earning",     "earnings season is underway"),
-    ("fed",         "the Fed is signaling policy changes"),
-    ("china",       "China trade relations are uncertain"),
-    ("energy",      "energy costs are rising"),
-    ("debt",        "government debt concerns are mounting"),
+    # Tariffs / Trade
+    ("tariff",          "tariffs are rising"),
+    ("trade war",       "trade tensions are escalating"),
+    ("trade",           "trade conditions are shifting"),
+    ("import",          "import costs are changing"),
+    ("export",          "export conditions are shifting"),
+    ("sanction",        "sanctions are impacting markets"),
+    ("customs",         "customs costs are rising"),
+
+    # Inflation / Rates
+    ("inflation",       "inflation remains elevated"),
+    ("rate hike",       "interest rates are rising"),
+    ("interest rate",   "interest rates are shifting"),
+    ("federal reserve", "the Fed is signaling policy changes"),
+    ("fed ",            "the Fed is signaling policy changes"),
+    ("cpi",             "consumer prices are rising"),
+    ("price",           "pricing pressures are building"),
+
+    # Energy
+    ("oil",             "oil prices are volatile"),
+    ("energy",          "energy costs are rising"),
+    ("gas price",       "fuel costs are rising"),
+    ("opec",            "oil supply is being restricted"),
+
+    # Macro risk
+    ("recession",       "recession risks are growing"),
+    ("slowdown",        "economic slowdown is a concern"),
+    ("gdp",             "GDP growth is slowing"),
+    ("unemployment",    "labor market conditions are shifting"),
+    ("layoff",          "layoffs are increasing"),
+    ("job cut",         "job cuts are rising"),
+
+    # Markets
+    ("stock market",    "markets are volatile"),
+    ("market crash",    "markets are under pressure"),
+    ("sell off",        "markets are selling off"),
+    ("dollar",          "the dollar is strengthening"),
+    ("debt",            "debt concerns are mounting"),
+    ("deficit",         "deficit concerns are rising"),
+    ("bank",            "banking sector conditions are shifting"),
+    ("credit",          "credit conditions are tightening"),
+
+    # Supply chain
+    ("supply chain",    "supply chains are under pressure"),
+    ("shortage",        "shortages are impacting supply"),
+    ("shipping",        "shipping costs are rising"),
+    ("port",            "port disruptions are occurring"),
+
+    # Tax / Policy
+    ("tax",             "tax policy is changing"),
+    ("budget",          "budget pressures are building"),
+    ("regulation",      "regulatory environment is shifting"),
+    ("spending",        "government spending is changing"),
+
+    # General business
+    ("economy",         "economic conditions are uncertain"),
+    ("economic",        "economic conditions are shifting"),
+    ("business",        "business conditions are changing"),
+    ("profit",          "corporate profits are under pressure"),
+    ("earnings",        "earnings expectations are shifting"),
+    ("revenue",         "revenue growth is uncertain"),
+    ("cost",            "cost pressures are building"),
+    ("growth",          "growth outlook is uncertain"),
 ]
 
 def build_prompts(metrics, headlines):
@@ -418,11 +482,18 @@ def build_prompts(metrics, headlines):
     """
     # Detect which news themes are present
     active_themes = []
+    seen_descriptions = set()
     hl_lower = " ".join(headlines).lower()
-    for keyword, description in FINANCIAL_THEMES:
-        if keyword in hl_lower:
-            active_themes.append(description)
 
+    for keyword, description in FINANCIAL_THEMES:
+        if keyword in hl_lower and description not in seen_descriptions:
+            active_themes.append(description)
+            seen_descriptions.add(description)
+            if len(active_themes) >= 5:  # cap at 5 themes
+                break
+
+    print(f"[prompts] Headlines scanned: {len(headlines)}")
+    print(f"[prompts] Themes detected: {active_themes}")
     # Pull available metric values
     avail = {}
     if metrics:
@@ -442,6 +513,8 @@ def build_prompts(metrics, headlines):
             if active_themes else "No major macro news detected."
         )
         prompt = f"""You are a CFO advisor. Given these financial metrics: {metric_summary}
+
+        
 And this macro context: {news_ctx}
 
 Generate exactly 5 sharp, specific questions a CFO should ask to stress-test and 
@@ -468,7 +541,7 @@ Return ONLY a JSON array of 5 strings, no other text:
                         return {"prompts": questions[:6], "news_themes": active_themes[:4], "headlines": headlines[:5]}
         except Exception:
             pass
-
+            
     # ── RULE-BASED FALLBACK (no Ollama needed) ──
     prompts = []
 
@@ -524,6 +597,34 @@ Return ONLY a JSON array of 5 strings, no other text:
         "How does our margin profile compare to the closest public-company peers in our sector?",
         "What would we need to believe for our growth rate to be 2x current — is it realistic in 3 years?",
     ]
+    for q in always:
+        if len(prompts) < 6:
+            prompts.append(q)
+
+    # News-aware always-useful questions
+    always = []
+
+    if active_themes:
+        always.append(
+            f"Given that {active_themes[0]}, which line items in our P&L are most directly exposed and by how much?"
+        )
+    if len(active_themes) > 1:
+        always.append(
+            f"With {active_themes[1]}, what's our hedging or contingency strategy, and is it documented in board materials?"
+        )
+
+    # Fill remaining slots with universal deep questions
+    universal = [
+        "Which single business unit is most responsible for our profitability, and what is its risk profile?",
+        "If our top 3 customers each reduced orders by 20%, what happens to our break-even point?",
+        "What is our working capital cycle, and where is cash getting stuck the longest?",
+        "How does our margin profile compare to the closest public-company peers in our sector?",
+        "What would we need to believe for our growth rate to be 2x current — is it realistic in 3 years?",
+        "Are there any one-time items in these numbers that would change the picture if stripped out?",
+    ]
+    for q in universal:
+        if len(prompts) < 6:
+            prompts.append(q)
     for q in always:
         if len(prompts) < 6:
             prompts.append(q)
