@@ -490,28 +490,28 @@ function currentPrompts() {
     .map(el => ({ text: el.dataset.text || el.textContent }));
 }
 
-async function fetchOneReplacement(chipEl) {
-  try {
-    const r = await fetch('/api/prompts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ metrics: S.results?.metrics, exclude: currentPrompts() })
-    });
-    const d = await r.json();
-    // Pick first prompt that isn't already showing
-    const showing = currentPrompts();
-    const fresh = d.prompts?.find(p => !showing.includes(p));
-    if (fresh) {
-      chipEl.textContent = fresh;
-      chipEl.style.opacity = '1';
-      chipEl.style.pointerEvents = 'auto';
-    } else {
-      chipEl.remove();
-    }
-  } catch {
-    chipEl.remove();
-  }
-}
+// async function fetchOneReplacement(chipEl) {
+//   try {
+//     const r = await fetch('/api/prompts', {
+//       method: 'POST',
+//       headers: { 'Content-Type': 'application/json' },
+//       body: JSON.stringify({ metrics: S.results?.metrics, exclude: currentPrompts() })
+//     });
+//     const d = await r.json();
+//     // Pick first prompt that isn't already showing
+//     const showing = currentPrompts();
+//     const fresh = d.prompts?.find(p => !showing.includes(p));
+//     if (fresh) {
+//       chipEl.textContent = fresh;
+//       chipEl.style.opacity = '1';
+//       chipEl.style.pointerEvents = 'auto';
+//     } else {
+//       chipEl.remove();
+//     }
+//   } catch {
+//     chipEl.remove();
+//   }
+// }
 
 function currentPrompts() {
   return Array.from(document.querySelectorAll('.prompt-chip'))
