@@ -32,6 +32,8 @@ OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL",  "llama3.2:3b")
 # ─────────────────────────────────────────────
 #  COLUMN DETECTION
 # ─────────────────────────────────────────────
+#for finding out what each of the columns represent in terms of data
+#PROBLEM: may not be an excat finding with tehse words, also seach complexity if the tables are too long -> 
 PATTERNS = {
     "revenue":             ["revenue","sales","net_sales","total_revenue","net_revenue","income","turnover","gross_sales","total_sales"],
     "cogs":                ["cogs","cost_of_goods_sold","cost_of_goods","cost_of_revenue","cost_of_sales","cost_goods","cog"],
@@ -50,6 +52,7 @@ PATTERNS = {
 }
 
 def detect_columns(df):
+    #esentially relates each type of data to the "concept" the code knows so it knows what each of the numbers mean -> finds ground truth
     mapping = {}
     cols_norm = {c.lower().strip().replace(" ","_").replace("-","_").replace("/","_"): c for c in df.columns}
     for concept, pats in PATTERNS.items():
@@ -71,7 +74,7 @@ def get_num(df, col_map, key, agg="last"):
         return None
     ops = {"last": s.iloc[-1], "first": s.iloc[0], "sum": s.sum(), "mean": s.mean()}
     return float(ops.get(agg, s.iloc[-1]))
-
+#handles missing data case and packages data so the front end can extract data properly 
 def mk(val, unit, formula, calculation, available=True, reason=None):
     if not available or val is None:
         return {"available": False, "reason": reason or "Insufficient data", "unit": unit, "formula": formula}
@@ -117,6 +120,7 @@ def calculate_metrics(df):
     ocf    = get_num(df, cm, "operating_cash_flow",  agg)
     capex  = get_num(df, cm, "capex",                agg)
 
+    #checks if gross profit column exits if not creates it 
     gp = gp_raw if gp_raw is not None else ((rev - cogs) if rev is not None and cogs is not None else None)
 
     out = {"profitability": {}, "financial_health": {}, "growth": {}}
@@ -129,7 +133,8 @@ def calculate_metrics(df):
     else:
         out["profitability"]["gross_margin"] = mk(None, "%", "(Revenue − COGS) / Revenue × 100", None, False,
             "Revenue or COGS column not found")
-
+    #ni = net_income 
+    #calculates net margin
     if rev and ni is not None and rev != 0:
         v = ni / rev * 100
         out["profitability"]["net_margin"] = mk(v, "%", "Net Income / Revenue × 100",
@@ -137,7 +142,7 @@ def calculate_metrics(df):
     else:
         out["profitability"]["net_margin"] = mk(None, "%", "Net Income / Revenue × 100", None, False,
             "Net Income or Revenue not found")
-
+    #EBITDA Margin
     if rev and ebitda is not None and rev != 0:
         v = ebitda / rev * 100
         out["profitability"]["ebitda_margin"] = mk(v, "%", "EBITDA / Revenue × 100",
@@ -145,7 +150,7 @@ def calculate_metrics(df):
     else:
         out["profitability"]["ebitda_margin"] = mk(None, "%", "EBITDA / Revenue × 100", None, False,
             "EBITDA or Revenue not found")
-
+    #ROE -> return on equity 
     if eq and ni is not None and eq != 0:
         v = ni / eq * 100
         out["profitability"]["roe"] = mk(v, "%", "Net Income / Shareholders Equity × 100",
@@ -153,7 +158,7 @@ def calculate_metrics(df):
     else:
         out["profitability"]["roe"] = mk(None, "%", "Net Income / Shareholders Equity × 100", None, False,
             "Net Income or Shareholders Equity not found")
-
+    #Return on Assets
     if ta and ni is not None and ta != 0:
         v = ni / ta * 100
         out["profitability"]["roa"] = mk(v, "%", "Net Income / Total Assets × 100",
@@ -163,6 +168,8 @@ def calculate_metrics(df):
             "Net Income or Total Assets not found")
 
     # ── FINANCIAL HEALTH ───────────────────────
+
+    #current Ratio
     if ca and cl and cl != 0:
         v = ca / cl
         out["financial_health"]["current_ratio"] = mk(v, "x", "Current Assets / Current Liabilities",
@@ -171,6 +178,7 @@ def calculate_metrics(df):
         out["financial_health"]["current_ratio"] = mk(None, "x", "Current Assets / Current Liabilities", None, False,
             "Current Assets or Current Liabilities not found")
 
+    #debth to equity
     if debt is not None and eq and eq != 0:
         v = debt / eq
         out["financial_health"]["debt_to_equity"] = mk(v, "x", "Total Debt / Shareholders Equity",
@@ -179,6 +187,7 @@ def calculate_metrics(df):
         out["financial_health"]["debt_to_equity"] = mk(None, "x", "Total Debt / Shareholders Equity", None, False,
             "Total Debt or Shareholders Equity not found")
 
+    #free cash flow
     if ocf is not None and capex is not None:
         fcf = ocf - abs(capex)
         out["financial_health"]["free_cash_flow"] = mk(fcf, "$", "Operating Cash Flow − Capex",
@@ -189,6 +198,7 @@ def calculate_metrics(df):
 
     # ── GROWTH ────────────────────────────────
     rev_col = cm.get("revenue")
+    #yoy Revenue Growth
     if rev_col and len(df) >= 2:
         rs = pd.to_numeric(df[rev_col], errors="coerce").dropna()
         if len(rs) >= 2:
@@ -200,7 +210,7 @@ def calculate_metrics(df):
                     f"({cur:,.0f} − {prv:,.0f}) / {prv:,.0f} × 100 = {yoy:.2f}%")
             else:
                 out["growth"]["yoy_revenue_growth"] = mk(None, "%", "(Current − Prior) / Prior × 100", None, False, "Prior period is zero")
-
+            #CAGR
             if float(rs.iloc[0]) > 0:
                 cagr = ((float(rs.iloc[-1]) / float(rs.iloc[0])) ** (1/n) - 1) * 100
                 out["growth"]["cagr"] = mk(cagr, "%", "(Ending / Beginning)^(1/n) − 1",
@@ -255,6 +265,7 @@ def index():
     return send_from_directory("static", "index.html")
 
 @app.route("/api/upload", methods=["POST"])
+#reading the csv and excel files
 def upload():
     try:
         f = request.files.get("file")
@@ -268,6 +279,7 @@ def upload():
         else:
             return jsonify({"error": "Unsupported file type (use CSV or Excel)"}), 400
         df.columns = df.columns.str.strip()
+        #a df is a dataframe w a table in memory 
         cm = detect_columns(df)
         preview = df.head(30).fillna("").astype(str).to_dict(orient="records")
         return jsonify({
@@ -357,6 +369,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime
 
+#where we pull the news from 
 NEWS_FEEDS = [
     "https://news.google.com/rss/search?q=business+economy+finance&hl=en-US&gl=US&ceid=US:en",
     "https://news.google.com/rss/search?q=tariffs+trade+inflation&hl=en-US&gl=US&ceid=US:en",
@@ -409,6 +422,7 @@ def fetch_headlines():
 # various clients
 
 FINANCIAL_THEMES = [
+    #each theme is split with major ideas that are related to each theme that may effect company financials
     # Tariffs / Trade
     ("tariff",          "tariffs are rising"),
     ("trade war",       "trade tensions are escalating"),
@@ -475,18 +489,20 @@ FINANCIAL_THEMES = [
 ]
 
 def build_prompts(metrics, headlines):
-    # headlines is now list of {"title": ..., "url": ...}
+    # headlines is now diciontary of {"title": ..., "url": ...}
     active_themes = []
     seen_descriptions = set()
     # Map theme description -> source article
     theme_sources = {}
 
+    #checks to c if any of the headlines have match with a word from the predetermined "fianical themes"
     for item in headlines:
         title_lower = item["title"].lower()
         for keyword, description in FINANCIAL_THEMES:
             if keyword in title_lower and description not in seen_descriptions:
                 active_themes.append(description)
                 seen_descriptions.add(description)
+                #captres both url and title if any of the themes are matched
                 theme_sources[description] = {"title": item["title"], "url": item["url"]}
                 if len(active_themes) >= 5:
                     break
@@ -496,6 +512,8 @@ def build_prompts(metrics, headlines):
     print(f"[prompts] Headlines scanned: {len(headlines)}")
     print(f"[prompts] Themes detected: {active_themes}")
 
+
+    #extracts the available metrics (ex: gross_margin, net_margin, cagr)
     avail = {}
     if metrics:
         for section in metrics.values():
@@ -579,7 +597,7 @@ Return ONLY a JSON array of 5 strings, no other text:
         except Exception:
             pass
 
-    # Rule-based fallback
+    # if ollama can't generate questions these are templates to use for generated questions
     if "gross_margin" in avail:
         v = avail["gross_margin"]["value"]
         if v < 30:
